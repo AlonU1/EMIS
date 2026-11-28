@@ -1,0 +1,35 @@
+Monte Carlo simulation of the approval process: 5,000 simulations of the 23 pours, seed 7
+Laboratory errors: sigma 4.29 MPa; pour offset tau 2.66, time-varying sigma_w 3.37 (within batches 3.60); batch means 161 +3.42, 165 -0.22, 202 -3.50, 240 -0.85
+Error depending on strength: error = 3.34 -0.126 x strength
+Pours: gained 7/18 working days (4-/5-day rule), potential 22/36; the 8 pours post-tensioned on the potential date carry 6 and 13
+
+Base case, T = 32 MPa (in brackets: range over the base and nine alternative cases)
+  No margin: strength below T at notification 56.1% (50.1-65.2)
+  No margin: strength below T at post-tensioning 27.7% (19.9-31.1)
+  Margin 1.3 sigma: strength below T at notification 10.8% (7.5-17.2)
+  Margin 1.3 sigma: strength below T at post-tensioning 7.8% (4.0-12.7)
+  No margin: 5th percentile of strength/T at post-tensioning 0.84
+  Delay of the notification, 1.3 sigma: median 2.02 days (interquartile range 0.81-3.67); medians of the cases 0.90-2.54; constant rate 0.43-0.81
+  Working days gained, no margin -> 1.3 sigma: 4-day rule 7 -> 3 (10-90%: 1-4); 5-day rule 18 -> 7 (4-9)
+
+Stress cases and cut-off, margin 1.3 sigma (no margin in brackets)
+  correlation time 6 h    below T 28.5% / 15.2% (notification / post-tensioning), delay 0.96 d, gains 3/10 (76.0% / 29.2%, gains 7/18)
+  over-estimation +2 MPa  below T 23.4% / 17.5% (notification / post-tensioning), delay 2.13 d, gains 3/7 (73.7% / 42.1%, gains 7/18)
+  cut-off 14:00           below T 10.6% / 6.8% (notification / post-tensioning), delay 1.94 d, gains 2/6 (55.7% / 26.4%, gains 7/18)
+  cut-off 10:00           below T 10.5% / 6.3% (notification / post-tensioning), delay 1.90 d, gains 2/6 (55.5% / 25.3%, gains 7/18)
+
+Accuracy sweep (both error components scaled, margin 1.3 sigma)
+  sigma 1.00: below T 6.8% / 2.0% (notification / post-tensioning), delay 0.42 d, gains 5/13
+  sigma 1.50: below T 7.1% / 2.7% (notification / post-tensioning), delay 0.65 d, gains 4/11
+  sigma 2.00: below T 7.4% / 3.4% (notification / post-tensioning), delay 0.90 d, gains 4/10
+  sigma 2.60: below T 8.2% / 4.5% (notification / post-tensioning), delay 1.23 d, gains 3/9
+  sigma 3.00: below T 8.7% / 5.2% (notification / post-tensioning), delay 1.44 d, gains 3/8
+  sigma 3.50: below T 9.5% / 6.2% (notification / post-tensioning), delay 1.69 d, gains 3/8
+  sigma 4.29: below T 10.8% / 7.8% (notification / post-tensioning), delay 2.02 d, gains 3/7
+
+Calibration to the project mix (margin 1.3 x remaining standard deviation)
+  offset known, sigma_w 3.37  below T 8.3% / 4.9% (notification / post-tensioning), delay 1.52 d, gains 3/8
+  offset known, sigma_w 3.60  below T 8.7% / 5.4% (notification / post-tensioning), delay 1.60 d, gains 3/8
+  offset from six cubes       below T 9.6% / 6.4% (notification / post-tensioning), delay 1.75 d, gains 3/7
+
+Run time 138 s
