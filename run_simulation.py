@@ -1,6 +1,6 @@
 """Runs all the cases of the Monte Carlo simulation and writes the numbers reported in the paper.
 
-  python run_simulation.py              # 5,000 simulations per case (about 2-3 minutes)
+  python run_simulation.py              # 5,000 simulations per case (about 3-5 minutes)
   python run_simulation.py --n 1000     # quick check
 
 Writes results/summary.txt (the numbers as text), results/results.json (the same numbers) and
@@ -17,12 +17,12 @@ import numpy as np
 from mc_model import K_GRID, calendar_tables, lab_inputs, load_lab, load_pours, simulate, summary
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-THRESHOLD = 32.0                    # MPa, 80% of the specified strength of 40 MPa
+THRESHOLD = 28.0                    # MPa, 70% of the specified strength of 40 MPa
 MARGIN = 1.3                        # margin factor examined in the paper
 RATES = (6.9, 12.9)                 # constant strength-gain rates (MPa/day) used for comparison
 
 # The base case and the nine alternative cases whose range is shaded in panel (a) of the figure
-ALTERNATIVE_CASES = ["base", "T24", "T40", "error_x1.25", "rho_0.2", "rho_0.8", "noise", "error_vs_strength",
+ALTERNATIVE_CASES = ["base", "T24", "T35", "error_x1.25", "rho_0.2", "rho_0.8", "noise", "error_vs_strength",
                      "one_batch", "no_offset"]
 
 
@@ -31,7 +31,7 @@ def cases(lab):
     return {
         "base": dict(T=T),
         "T24": dict(T=24.0),                                        # other thresholds
-        "T40": dict(T=40.0),
+        "T35": dict(T=35.0),
         "error_x1.25": dict(T=T, error_scale=1.25),                 # errors 25% larger, margin unchanged
         "rho_0.2": dict(T=T, rho_day=0.2),                          # correlation over one day
         "rho_0.8": dict(T=T, rho_day=0.8),
@@ -80,6 +80,14 @@ def main():
                                          MARGIN),
     }
 
+    # split of the error between the pour offset and the time-varying part (total standard deviation and margin
+    # unchanged): share of the offset in the variance from 0 to 100%, correlation of the rest 0.2-0.8 over one day
+    split = {}
+    for share in (0.0, 0.25, 0.5, 0.75, 1.0):
+        for rho in ((0.2, 0.5, 0.8) if share < 1 else (0.5,)):
+            r = run(T=T, tau=sigma * sqrt(share), sigma_w=sigma * sqrt(1 - share), rho_day=rho)
+            split[f"offset {100 * share:.0f}%, correlation {rho}"] = summary(r, MARGIN)
+
     # ------------------------------------------------------------------------------------------ summary
     S = {name: {str(k): summary(r, k) for k in (0.0, 1.0, MARGIN, 1.645)} for name, r in results.items()}
     m = str(MARGIN)
@@ -97,6 +105,7 @@ def main():
     say(f"Pours: gained {total('gain4_actual')}/{total('gain5_actual')} working days (4-/5-day rule), potential "
         f"{total('gain4_potential')}/{total('gain5_potential')}; the {sum(p['same_day'] for p in calendar)} pours "
         f"post-tensioned on the potential date carry {total('gain4_actual', True)} and {total('gain5_actual', True)}")
+    say(f"Pours, net of late post-tensioning: {total('net4_actual')}/{total('net5_actual')} working days")
     say()
     b0, b1 = S["base"]["0.0"], S["base"][m]
     say(f"Base case, T = {T:.0f} MPa (in brackets: range over the base and nine alternative cases)")
@@ -113,9 +122,11 @@ def main():
     say(f"  Working days gained, no margin -> {MARGIN} sigma: 4-day rule {b0['gain4'][1]:.0f} -> {b1['gain4'][1]:.0f} "
         f"(10-90%: {b1['gain4'][0]:.0f}-{b1['gain4'][2]:.0f}); 5-day rule {b0['gain5'][1]:.0f} -> "
         f"{b1['gain5'][1]:.0f} ({b1['gain5'][0]:.0f}-{b1['gain5'][2]:.0f})")
+    say(f"  Net of late post-tensioning: 4-day rule {b0['net4']:.0f} -> {b1['net4']:.0f}; 5-day rule "
+        f"{b0['net5']:.0f} -> {b1['net5']:.0f}")
     say()
     row = lambda x: (f"below T {x['below_notification']:.1f}% / {x['below_pt']:.1f}% (notification / post-tensioning), "
-                     f"delay {x['delay_median']:.2f} d, gains {x['gain4'][1]:.0f}/{x['gain5'][1]:.0f}")
+                     f"delay {x['delay_median']:.2f} d, gains {x['gain4'][1]:.0f}/{x['gain5'][1]:.0f}, net {x['net4']:.0f}/{x['net5']:.0f}")
     say(f"Stress cases and cut-off, margin {MARGIN} sigma (no margin in brackets)")
     for name, label in (("stress_6h", "correlation time 6 h"), ("stress_plus2", "over-estimation +2 MPa"),
                         ("cutoff_14", "cut-off 14:00"), ("cutoff_10", "cut-off 10:00")):
@@ -131,6 +142,14 @@ def main():
     for label, x in calibration.items():
         say(f"  {label:27s} {row(x)}")
     say()
+    say(f"Split of the error between pour offset and time-varying part (total {sigma:.2f} MPa, margin {MARGIN} sigma)")
+    for label, x in split.items():
+        say(f"  {label:29s} {row(x)}")
+    lim = lambda key: (min(x[key] for x in split.values()), max(x[key] for x in split.values()))
+    say("  range: below T {:.0f}-{:.0f}% at notification, ".format(*lim("below_notification"))
+        + "{:.0f}-{:.0f}% at post-tensioning, ".format(*lim("below_pt"))
+        + "median delay {:.1f}-{:.1f} d".format(*lim("delay_median")))
+    say()
     say(f"Run time {time.time() - start:.0f} s")
 
     # ------------------------------------------------------------------------------------------ files
@@ -139,7 +158,7 @@ def main():
     with open(os.path.join(args.out, "results.json"), "w") as f:
         json.dump(dict(n=args.n, seed=args.seed,
                        lab={k: v for k, v in lab.items() if k != "curves"},
-                       cases=S, sweep={str(k): v for k, v in sweep.items()}, calibration=calibration),
+                       cases=S, sweep={str(k): v for k, v in sweep.items()}, calibration=calibration, error_split=split),
                   f, indent=1, default=float)
 
     base = results["base"]

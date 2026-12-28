@@ -34,9 +34,10 @@ CAST_FROM, CAST_TO = 7 / 24, 15 / 24                # casting time as a fraction
 PT_TIME = 0.42                                      # post-tensioning time as a fraction of the day (about 10:00)
 ONE_DAY = dt.timedelta(days=1)
 
-# Working week of the project: Sunday-Friday. Saturdays and these public holidays (2022) are not worked.
+# Working week of the site: Sunday-Thursday. Fridays, Saturdays and these public holidays (2022) are not worked.
 HOLIDAYS = {dt.date(2022, 9, 26), dt.date(2022, 9, 27), dt.date(2022, 10, 5), dt.date(2022, 10, 10),
             dt.date(2022, 10, 17)}
+EXTRA_WORKING = {dt.date(2022, 9, 23)}              # the one Friday with post-tensioning, counted as worked
 
 
 # ---------------------------------------------------------------------------------------------- data
@@ -57,7 +58,9 @@ def load_pours(path):
 
 # ---------------------------------------------------------------------------------------------- calendar
 def nonworking(d):
-    return d.weekday() == 5 or d in HOLIDAYS        # weekday 5 = Saturday
+    if d in EXTRA_WORKING:
+        return False
+    return d.weekday() in (4, 5) or d in HOLIDAYS   # weekdays 4, 5 = Friday, Saturday
 
 
 def next_working(d):
@@ -80,9 +83,17 @@ def gain(post_tensioning, conventional):
     return working_days(post_tensioning, conventional) if post_tensioning < conventional else 0
 
 
+def net_gain(post_tensioning, conventional):
+    """As gain(), but post-tensioning after the conventional date counts as a loss."""
+    if post_tensioning > conventional:
+        return -working_days(conventional, post_tensioning)
+    return gain(post_tensioning, conventional)
+
+
 def calendar_tables(pours):
     """For each pour and each shift of the approval day (0, 1, ... days after the potential date): the age at
-    post-tensioning (days from the casting date) and the working days gained against the 4- and 5-day rules."""
+    post-tensioning (days from the casting date) and the working days gained against the 4- and 5-day rules, first
+    gross (gain), then net of late pours (net_gain)."""
     tables = []
     for name, cast, potential, actual in pours:
         conv4, conv5 = next_working(cast + 4 * ONE_DAY), next_working(cast + 5 * ONE_DAY)
@@ -94,10 +105,12 @@ def calendar_tables(pours):
             pt = actual if in_time else approval                        # sensor-based post-tensioning
             pt4 = actual if in_time else max(actual, min(approval, conv4))   # cube tests on the conventional
             pt5 = actual if in_time else max(actual, min(approval, conv5))   # date as a fallback
-            rows.append(((pt - cast).days, gain(pt4, conv4), gain(pt5, conv5)))
+            rows.append(((pt - cast).days, gain(pt4, conv4), gain(pt5, conv5),
+                         net_gain(pt4, conv4), net_gain(pt5, conv5)))
         tables.append(dict(name=name, potential_age=(potential - cast).days, same_day=(actual == potential),
                            table=np.array(rows, dtype=float),
                            gain4_actual=gain(actual, conv4), gain5_actual=gain(actual, conv5),
+                           net4_actual=net_gain(actual, conv4), net5_actual=net_gain(actual, conv5),
                            gain4_potential=gain(next_working(potential), conv4),
                            gain5_potential=gain(next_working(potential), conv5)))
     return tables
@@ -185,6 +198,7 @@ def simulate(lab, calendar, T, n, seed=7, tau=None, sigma_w=None, error_scale=1.
       delay                          delay of the notification caused by the margin (days), all pours
       ratio                          true strength / T at post-tensioning, all pours
       gain4, gain5                   working days gained in each simulation (sum over the pours)
+      net4, net5                     the same, with late pours counted as losses
     """
     tau = (lab["tau"] if tau is None else tau) * error_scale
     sigma_w = (lab["sigma_w"] if sigma_w is None else sigma_w) * error_scale
@@ -196,7 +210,8 @@ def simulate(lab, calendar, T, n, seed=7, tau=None, sigma_w=None, error_scale=1.
     nk, row = len(K_GRID), np.arange(n)
     last = len(AGE_GRID) - 1
     out = dict(below_notification=np.zeros(nk), below_pt=np.zeros(nk), delay=[[] for _ in K_GRID],
-               ratio=[[] for _ in K_GRID], gain4=np.zeros((nk, n)), gain5=np.zeros((nk, n)))
+               ratio=[[] for _ in K_GRID], gain4=np.zeros((nk, n)), gain5=np.zeros((nk, n)),
+               net4=np.zeros((nk, n)), net5=np.zeros((nk, n)))
 
     for pour in calendar:
         # 1. random quantities of the pour
@@ -241,6 +256,8 @@ def simulate(lab, calendar, T, n, seed=7, tau=None, sigma_w=None, error_scale=1.
             out["ratio"][ik].append(strength[row, i_pt] / T)
             out["gain4"][ik] += tab[:, 1]
             out["gain5"][ik] += tab[:, 2]
+            out["net4"][ik] += tab[:, 3]
+            out["net5"][ik] += tab[:, 4]
 
     total = n * len(calendar)
     out["below_notification"] /= total
@@ -261,4 +278,5 @@ def summary(result, k):
                 delay_median=float(np.median(delay)), delay_q25=float(q(delay, 25)), delay_q75=float(q(delay, 75)),
                 ratio_p5=float(q(result["ratio"][i], 5)),
                 gain4=[float(q(result["gain4"][i], p)) for p in (10, 50, 90)],
-                gain5=[float(q(result["gain5"][i], p)) for p in (10, 50, 90)])
+                gain5=[float(q(result["gain5"][i], p)) for p in (10, 50, 90)],
+                net4=float(np.median(result["net4"][i])), net5=float(np.median(result["net5"][i])))
